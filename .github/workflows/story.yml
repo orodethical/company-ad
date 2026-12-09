@@ -1,0 +1,31 @@
+name: Ethical Solution story (ad-story videos)
+on:
+  schedule:
+    - cron: "30 9 * * *"    # 9:30 AM Toronto -> ad-story.mp4
+      timezone: "America/Toronto"
+    - cron: "30 18 * * *"   # 6:30 PM Toronto -> ad-story1.mp4
+      timezone: "America/Toronto"
+  workflow_dispatch:
+    inputs:
+      video:
+        description: "Which video to post as a story"
+        type: choice
+        options:
+          - ad-story.mp4
+          - ad-story1.mp4
+        default: ad-story.mp4
+jobs:
+  story:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install telethon hachoir
+      - run: python story.py
+        env:
+          STORY_MEDIA: ${{ inputs.video || (github.event.schedule == '30 18 * * *' && 'ad-story1.mp4' || 'ad-story.mp4') }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
