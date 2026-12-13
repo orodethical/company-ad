@@ -1,7 +1,7 @@
 name: Company ad (Ethical Solution account)
 on:
   schedule:
-    - cron: "47 17 * * *"   # 17:47 UTC = 12:47 PM Toronto (winter time)
+    - cron: "5 13 * * *"   # 13:05 UTC = 8:05 AM Toronto (winter time)
   workflow_dispatch:
 jobs:
   post:
