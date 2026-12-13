@@ -1,8 +1,10 @@
 # Ethical Solution: posts a video (or photo) as a Telegram story from the account in TG_SESSION.
 # Which file: STORY_MEDIA (default ad-story.mp4). Optional caption: story.txt
-import os, random, asyncio
+import os, re, random, asyncio
+from datetime import datetime, timezone
 from telethon import TelegramClient, utils
 from telethon.sessions import StringSession
+from telethon.errors import FloodError
 from telethon.tl.functions.stories import SendStoryRequest
 from telethon.tl.types import (InputMediaUploadedDocument, InputMediaUploadedPhoto,
                                InputPrivacyValueAllowAll)
@@ -24,15 +26,22 @@ async def main():
         caption = ""
         if os.path.exists("story.txt"):
             caption = open("story.txt", encoding="utf-8").read().strip()
-        await client(SendStoryRequest(
-            peer="me",
-            media=media,
-            privacy_rules=[InputPrivacyValueAllowAll()],  # everyone can see it
-            caption=caption,
-            period=86400,          # visible for 24 hours
-            pinned=True,           # also stays on the profile afterwards
-            random_id=random.getrandbits(63),
-        ))
-        print("Story posted:", MEDIA)
+        try:
+            await client(SendStoryRequest(
+                peer="me",
+                media=media,
+                privacy_rules=[InputPrivacyValueAllowAll()],  # everyone can see it
+                caption=caption,
+                period=86400,       # visible for 24 hours
+                pinned=True,        # also stays on the profile afterwards
+                random_id=random.getrandbits(63),
+            ))
+            print("Story posted:", MEDIA)
+        except FloodError as e:
+            # Telegram's story limit, e.g. STORY_SEND_FLOOD_WEEKLY_<unix time it lifts>
+            m = re.search(r"(\d{9,})", str(e))
+            when = (datetime.fromtimestamp(int(m.group(1)), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                    if m else "later")
+            print(f"Story limit reached, skipped today. Stories work again after {when}.")
 
 asyncio.run(main())
