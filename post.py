@@ -1,4 +1,5 @@
-# Posts the media file (ad.mp4 or flyer.jpg) with ad.txt as caption from the Telegram account in TG_SESSION.
+# Posts the media file (ad.mp4) with ad.txt as caption from the Telegram account in TG_SESSION.
+# Groups that block videos get the still flyer (ad.jpg) instead.
 #
 # - Loads your chat list first, so numeric chat IDs can be found.
 # - Prints each chat's number in your CHAT_ID list and its Telegram title (GitHub hides the IDs as ***).
@@ -11,9 +12,26 @@ from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 
 MEDIA = os.environ.get("MEDIA", "ad.mp4")
+PHOTO = os.environ.get("PHOTO", "ad.jpg")  # sent instead when a group blocks videos
 SKIP_FILE = "skip_chats.json"
 DELAY = int(os.environ.get("DELAY_SECONDS", "30"))
 MAX_FLOOD_WAIT = 300  # seconds; longer waits stop the run instead of hammering Telegram
+
+
+def make_photo():
+    """If there is no ad.jpg, build one from two frames of the video (services + contact)."""
+    if os.path.exists(PHOTO) or not MEDIA.endswith(".mp4"):
+        return
+    import subprocess
+    cmd = ["ffmpeg", "-v", "error", "-y", "-ss", "10", "-i", MEDIA, "-ss", "18", "-i", MEDIA,
+           "-filter_complex", "[0:v]trim=end_frame=1,crop=720:820:0:180[a];"
+                              "[1:v]trim=end_frame=1,crop=720:820:0:180[b];[a][b]hstack=2",
+           "-frames:v", "1", "-q:v", "2", PHOTO]
+    try:
+        subprocess.run(cmd, check=True, timeout=60)
+        print(f"Made {PHOTO} from {MEDIA} for groups that don't allow videos")
+    except Exception as e:
+        print(f"Could not make {PHOTO} ({e}); groups that block videos will be skipped")
 
 
 def chat_key(chat):
@@ -41,7 +59,7 @@ def reason_for(e):
         return "banned from posting"
     if isinstance(e, (errors.ChannelPrivateError, errors.ChannelInvalidError)) or "could not find the input entity" in text:
         return "chat not found (left, removed or deleted)"
-    if isinstance(e, errors.ChatSendMediaForbiddenError) or "cannot send videos" in text or "send media" in text:
+    if isinstance(e, errors.ChatSendMediaForbiddenError) or "send videos" in text or "cannot send video" in text or "send media" in text or "send photos" in text:
         return "videos/media not allowed"
     return None
 
@@ -49,6 +67,7 @@ def reason_for(e):
 async def main():
     client = TelegramClient(StringSession(os.environ["TG_SESSION"]),
                             int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"])
+    make_photo()
     await client.start()
     # Fill the entity cache so numeric chat IDs (-100...) can be resolved.
     await client.get_dialogs()
@@ -87,6 +106,20 @@ async def main():
             counts["failed"] += 1
         except Exception as e:
             why = reason_for(e)
+            if why == "videos/media not allowed" and PHOTO != MEDIA and os.path.exists(PHOTO):
+                # The group blocks videos: post the still flyer instead.
+                try:
+                    await client.send_file(entity, PHOTO, caption=caption)
+                    print(f"Posted #{n} '{title}' as a photo (this group doesn't allow videos)")
+                    rows.append((n, title, "posted as photo"))
+                    counts["posted"] += 1
+                    await asyncio.sleep(DELAY)
+                    continue
+                except Exception as e2:
+                    e = e2
+                    why = reason_for(e2)
+                    if why == "videos/media not allowed":
+                        why = "no photos or videos allowed"
             if why:
                 skips[key] = {"title": title, "reason": why, "list_position": n,
                               "since": datetime.date.today().isoformat()}
